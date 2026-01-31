@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Universal Website Scanner</title>
+<style>
+body { background:#0b0b0b; color:#00ffcc; font-family:monospace; padding:20px }
+input,button { background:black; color:#00ffcc; border:1px solid #00ffcc; padding:6px }
+pre { background:black; border:1px solid #00ffcc; padding:10px; overflow:auto }
+h3 { margin-top:25px }
+</style>
+</head>
+<body>
+
+<h1>🌐 Universal Website Scanner (Single‑File)</h1>
+
+<input id="url" size="45" placeholder="https://example.com">
+<button onclick="scan()">SCAN</button>
+
+<div id="out"></div>
+
+<script>
+const out = document.getElementById("out");
+
+function log(title, data) {
+  out.innerHTML += `<h3>${title}</h3><pre>${typeof data==="string"?data:JSON.stringify(data,null,2)}</pre>`;
+}
+
+async function scan() {
+  out.innerHTML = "";
+  const url = document.getElementById("url").value.trim();
+  if (!url.startsWith("http")) return log("Error","Include https://");
+
+  const u = new URL(url);
+
+  log("Basic Info", {
+    url: u.href,
+    host: u.hostname,
+    protocol: u.protocol
+  });
+
+  // Cache
+  const cacheKey = "scan_"+u.hostname;
+  if (localStorage[cacheKey]) {
+    log("Cached Result","Loaded from cache");
+    log("Data", JSON.parse(localStorage[cacheKey]));
+    return;
+  }
+
+  // DNS + IP
+  try {
+    const dns = await fetch(`https://dns.google/resolve?name=${u.hostname}`);
+    log("DNS", await dns.json());
+  } catch { log("DNS","Blocked"); }
+
+  // IP + ASN
+  try {
+    const ip = await fetch(`https://ipwho.is/${u.hostname}`);
+    log("IP / ASN", await ip.json());
+  } catch { log("IP / ASN","Unavailable"); }
+
+  // Headers + HTML via public proxy
+  let html = "";
+  try {
+    const r = await fetch(`https://api.allorigins.win/raw?url=${encodeURIComponent(u.href)}`);
+    html = await r.text();
+    log("HTML Fetched","Yes (via proxy)");
+  } catch {
+    log("HTML Fetched","Blocked");
+  }
+
+  // Tech detection
+  const tech = [];
+  if (/wp-content|wordpress/i.test(html)) tech.push("WordPress");
+  if (/shopify/i.test(html)) tech.push("Shopify");
+  if (/react/i.test(html)) tech.push("React");
+  if (/vue/i.test(html)) tech.push("Vue");
+  if (/angular/i.test(html)) tech.push("Angular");
+  log("Technologies", tech.length?tech:"None detected");
+
+  // robots.txt
+  try {
+    const r = await fetch(`https://api.allorigins.win/raw?url=${u.origin}/robots.txt`);
+    log("robots.txt", await r.text());
+  } catch { log("robots.txt","Not accessible"); }
+
+  // sitemap
+  try {
+    const s = await fetch(`https://api.allorigins.win/raw?url=${u.origin}/sitemap.xml`);
+    log("sitemap.xml", await s.text());
+  } catch { log("sitemap.xml","Not accessible"); }
+
+  // Screenshot
+  log("Screenshot",
+    `https://image.thum.io/get/fullpage/${u.href}`
+  );
+
+  // Suspicion score (basic)
+  let score = 0;
+  if (!html) score += 30;
+  if (html.length < 800) score += 20;
+  if (!tech.length) score += 10;
+  log("Suspicion Score", score + " / 100");
+
+  const result = { tech, score };
+  localStorage[cacheKey] = JSON.stringify(result);
+}
+</script>
+</body>
+</html>
